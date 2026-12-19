@@ -3,38 +3,61 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Unpack Android project
-        run: unzip -q MINDCRAFT-Android-Source.zip -d .
+
+      - name: Extract current MINDCRAFT source (v3)
+        run: |
+          test -f MINDCRAFT-Android-Source-v3.zip
+          unzip -q MINDCRAFT-Android-Source-v3.zip -d .
+          test -f MINDCRAFT/app/src/main/java/com/mindcraft/app/MainActivity.java
+          test -f MINDCRAFT/app/src/main/assets/app.js
+
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
       - name: Set up Android SDK tools
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
+
       - name: Install Android platform
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
       - name: Build debug APK
         working-directory: MINDCRAFT
         run: gradle --no-daemon assembleDebug
-      - name: Upload APK artifact
+
+      - name: Verify APK contains the new app build
+        working-directory: MINDCRAFT
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          SIZE=$(stat -c%s "$APK")
+          echo "APK size: $SIZE bytes"
+          test "$SIZE" -gt 250000
+          unzip -l "$APK" | grep -E 'classes[0-9]*\\.dex'
+
+      - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: MINDCRAFT-debug-apk
+          name: MINDCRAFT-v3-debug-apk
           path: MINDCRAFT/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
